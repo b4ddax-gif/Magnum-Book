@@ -1,53 +1,75 @@
 
-name: MAGNUM BOOK APK Builder
+name: MAGNUM BOOK - APK Build
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'magnum-book.zip'
-      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP
+      - name: Diagnose Uploaded Source
+        shell: bash
         run: |
-          mkdir extracted
-          unzip -o magnum-book.zip -d extracted
-          echo "ZIP extracted successfully"
-          find extracted -maxdepth 4 -type f | head -100
+          echo "MAGNUM BOOK SOURCE CHECK"
 
-      - name: Find Android Project
-        run: |
-          GRADLE_FILE=$(find extracted -name gradlew -type f | head -1)
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "No Android Gradle project found."
-            echo "The ZIP may contain a web app instead of a native Android project."
+          echo "Repository files:"
+          find . -maxdepth 2 -type f
+
+          echo "Searching ZIP:"
+          ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" | head -1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No ZIP file found."
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> $GITHUB_ENV
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+          echo "Found: $ZIP"
+          ls -lh "$ZIP"
+          file "$ZIP"
 
-      - name: Build APK
+          python3 - "$ZIP" <<'PY'
+          import sys, zipfile, os
+
+          path = sys.argv[1]
+          print("File size:", os.path.getsize(path))
+
+          if not zipfile.is_zipfile(path):
+              print("ERROR: This is not a valid ZIP archive.")
+              print("The original source ZIP must be uploaded correctly.")
+              sys.exit(1)
+
+          print("ZIP VALID")
+
+          with zipfile.ZipFile(path) as z:
+              for name in z.namelist()[:100]:
+                  print(name)
+
+              z.extractall("source")
+
+          print("EXTRACTION SUCCESSFUL")
+          PY
+
+      - name: Detect Android or React
         run: |
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          echo "Checking project type..."
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: MAGNUM-BOOK-APK
-          path: extracted/**/build/outputs/apk/debug/*.apk
-          
+          if find source -name gradlew -type f | grep -q .; then
+            echo "ANDROID PROJECT FOUND"
+          elif find source -name package.json -type f | grep -q .; then
+            echo "WEB PROJECT FOUND"
+          else
+            echo "PROJECT FILES NOT RECOGNIZED"
+            exit 1
+          fi
+
+      - name: Finish
+        run: echo "Source inspection completed."
+        
