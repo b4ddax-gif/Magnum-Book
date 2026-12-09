@@ -1,68 +1,53 @@
 
-name: MAGNUM BOOK APK Builder
+name: MAGNUM BOOK ZIP Diagnostic
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'magnum-book.zip'
-      - '.github/workflows/main.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  inspect:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Verify ZIP File
+      - name: Inspect ZIP File
         run: |
-          echo "Checking ZIP file..."
-          ls -lah
-          test -f magnum-book.zip || {
-            echo "ERROR: ZIP file not found"
-            exit 1
-          }
-          file magnum-book.zip
-          unzip -t magnum-book.zip
+          echo "Checking uploaded file..."
 
-      - name: Extract ZIP
-        run: |
-          mkdir -p extracted
-          unzip -o magnum-book.zip -d extracted
-          find extracted -maxdepth 4 -type f | head -100
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Find React Project
-        run: |
-          PACKAGE=$(find extracted -name package.json -type f | head -1)
-          if [ -z "$PACKAGE" ]; then
-            echo "ERROR: package.json not found"
+          if [ ! -f magnum-book.zip ]; then
+            echo "ERROR: magnum-book.zip not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$PACKAGE")" >> "$GITHUB_ENV"
 
-      - name: Install Dependencies
-        run: |
-          cd "$PROJECT_DIR"
-          npm install
+          echo "FILE INFORMATION:"
+          ls -lh magnum-book.zip
+          file magnum-book.zip
 
-      - name: Build React App
-        run: |
-          cd "$PROJECT_DIR"
-          npm run build
+          echo "FILE SIZE:"
+          wc -c magnum-book.zip
 
-      - name: Upload Web Build
-        uses: actions/upload-artifact@v4
-        with:
-          name: MAGNUM-BOOK-WEB
-          path: ${{ env.PROJECT_DIR }}/dist/
+          echo "FIRST 32 BYTES:"
+          xxd -l 32 magnum-book.zip
+
+          echo "ZIP VALIDATION:"
+          python3 - <<'PY'
+          import zipfile
+          import os
+
+          path = "magnum-book.zip"
+          print("Size:", os.path.getsize(path))
+
+          if zipfile.is_zipfile(path):
+              print("ZIP STATUS: VALID")
+              with zipfile.ZipFile(path) as z:
+                  for name in z.namelist()[:100]:
+                      print(name)
+          else:
+              print("ZIP STATUS: INVALID")
+              print("The uploaded file is not a valid ZIP archive.")
+          PY
