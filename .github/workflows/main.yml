@@ -1,0 +1,53 @@
+
+name: MAGNUM BOOK APK Builder
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'magnum-book.zip'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract ZIP
+        run: |
+          mkdir extracted
+          unzip -o magnum-book.zip -d extracted
+          echo "ZIP extracted successfully"
+          find extracted -maxdepth 4 -type f | head -100
+
+      - name: Find Android Project
+        run: |
+          GRADLE_FILE=$(find extracted -name gradlew -type f | head -1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "No Android Gradle project found."
+            echo "The ZIP may contain a web app instead of a native Android project."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> $GITHUB_ENV
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MAGNUM-BOOK-APK
+          path: extracted/**/build/outputs/apk/debug/*.apk
+          
