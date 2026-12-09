@@ -8,6 +8,9 @@ on:
       - 'magnum-book.zip'
       - '.github/workflows/main.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,33 +19,44 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Verify ZIP File
+        run: |
+          echo "Checking ZIP file..."
+          ls -lah
+          test -f magnum-book.zip || {
+            echo "ERROR: ZIP file not found"
+            exit 1
+          }
+          file magnum-book.zip
+          unzip -t magnum-book.zip
+
+      - name: Extract ZIP
+        run: |
+          mkdir -p extracted
+          unzip -o magnum-book.zip -d extracted
+          find extracted -maxdepth 4 -type f | head -100
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Extract Source ZIP
-        run: |
-          mkdir -p app
-          unzip -o magnum-book.zip -d app
-          echo "ZIP extracted successfully"
-          find app -maxdepth 3 -type f | head -100
+          cache: npm
 
       - name: Find React Project
         run: |
-          PACKAGE=$(find app -name package.json -type f | head -1)
+          PACKAGE=$(find extracted -name package.json -type f | head -1)
           if [ -z "$PACKAGE" ]; then
-            echo "package.json not found"
+            echo "ERROR: package.json not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$PACKAGE")" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$(dirname "$PACKAGE")" >> "$GITHUB_ENV"
 
       - name: Install Dependencies
         run: |
           cd "$PROJECT_DIR"
           npm install
 
-      - name: Build Web App
+      - name: Build React App
         run: |
           cd "$PROJECT_DIR"
           npm run build
@@ -50,5 +64,5 @@ jobs:
       - name: Upload Web Build
         uses: actions/upload-artifact@v4
         with:
-          name: MAGNUM-BOOK-WEB-BUILD
+          name: MAGNUM-BOOK-WEB
           path: ${{ env.PROJECT_DIR }}/dist/
