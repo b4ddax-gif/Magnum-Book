@@ -1,5 +1,5 @@
 
-name: MAGNUM BOOK ZIP Diagnostic
+name: MAGNUM BOOK APK Builder V5
 
 on:
   workflow_dispatch:
@@ -8,46 +8,86 @@ permissions:
   contents: read
 
 jobs:
-  inspect:
+  build:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Inspect ZIP File
+      - name: Verify ZIP
         run: |
-          echo "Checking uploaded file..."
-
-          if [ ! -f magnum-book.zip ]; then
-            echo "ERROR: magnum-book.zip not found"
-            exit 1
-          fi
-
-          echo "FILE INFORMATION:"
-          ls -lh magnum-book.zip
-          file magnum-book.zip
-
-          echo "FILE SIZE:"
-          wc -c magnum-book.zip
-
-          echo "FIRST 32 BYTES:"
-          xxd -l 32 magnum-book.zip
-
-          echo "ZIP VALIDATION:"
+          echo "Checking uploaded source..."
+          ls -lh
           python3 - <<'PY'
           import zipfile
-          import os
-
-          path = "magnum-book.zip"
-          print("Size:", os.path.getsize(path))
-
-          if zipfile.is_zipfile(path):
-              print("ZIP STATUS: VALID")
-              with zipfile.ZipFile(path) as z:
-                  for name in z.namelist()[:100]:
-                      print(name)
-          else:
-              print("ZIP STATUS: INVALID")
-              print("The uploaded file is not a valid ZIP archive.")
+          p = "magnum-book.zip"
+          if not zipfile.is_zipfile(p):
+              raise SystemExit("ERROR: Uploaded file is not a valid ZIP. Re-upload the original ZIP archive.")
+          print("Valid ZIP detected.")
+          with zipfile.ZipFile(p) as z:
+              z.extractall("source")
+              print("\n".join(z.namelist()[:50]))
           PY
+
+      - name: Find Web Project
+        run: |
+          FILE=$(find source -name package.json -type f | head -1)
+          if [ -z "$FILE" ]; then
+            echo "ERROR: React package.json not found."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$FILE")" >> $GITHUB_ENV
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Dependencies
+        run: |
+          cd "$PROJECT_DIR"
+          npm install
+          npm install @capacitor/core @capacitor/android
+          npm install -D @capacitor/cli
+
+      - name: Configure Capacitor
+        run: |
+          cd "$PROJECT_DIR"
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.magnum.book",
+            "appName": "MAGNUM BOOK",
+            "webDir": "dist"
+          }
+          EOF
+
+      - name: Build Web App
+        run: |
+          cd "$PROJECT_DIR"
+          npm run build
+          test -d dist
+
+      - name: Create Android Project
+        run: |
+          cd "$PROJECT_DIR"
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd "$PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MAGNUM-BOOK-APK
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/*.apk
